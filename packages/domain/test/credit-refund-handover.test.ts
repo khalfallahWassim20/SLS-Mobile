@@ -6,7 +6,7 @@ import type {Pool} from 'pg';
 import {schemaSql} from '../../../apps/api/src/schema.js';
 import {saveCommercial,setCommercialCredentials} from '../../../apps/api/src/commercials.js';
 import {loginCommercial} from '../../../apps/api/src/commercial-session.js';
-import {recordCreditRefundHandover} from '../../../apps/api/src/credit-refund-handover.js';
+import {recordCreditRefundHandover,listCreditRefundHandovers} from '../../../apps/api/src/credit-refund-handover.js';
 import {JournalConflict,JournalAuthenticationError} from '../../../apps/api/src/journal-store.js';
 
 const secret='secret fictif assez long pour les tests',now=()=>new Date('2026-01-02T12:00:00.000Z');
@@ -86,5 +86,23 @@ test('remise du remboursement : la remise à zéro des opérations de test la vi
   await resetTestOperations(pool);
   assert.equal((await db.query<{n:number}>('SELECT count(*)::int AS n FROM credit_refund_handover')).rows[0].n,0);
   assert.equal((await db.query<{n:number}>('SELECT count(*)::int AS n FROM credit_note_prototype_operation_ids')).rows[0].n,0);
+ }finally{await db.close();}
+});
+
+test('remise du remboursement : la liste ne montre que les remises que l’appelant peut confirmer',async()=>{
+ const {db,pool,owner,other,note}=await setup();
+ try{
+  const mine=await note(300000,{id:owner.id,role:'commercial'}),theirs=await note(150000,{id:other.id,role:'commercial'});
+  theirs.ownerId=other.id;
+  const deps={now,readHistory:async()=>[mine,theirs]},admin={kind:'admin' as const,actorId:'admin'};
+  const as=(who:{token:string})=>({kind:'commercial' as const,secret,token:who.token});
+  assert.deepEqual((await listCreditRefundHandovers(pool,as(owner),deps)).handovers,[]);
+  await recordCreditRefundHandover(pool,body(mine.operationId),as(owner),deps);
+  await recordCreditRefundHandover(pool,body(theirs.operationId,{amount:150000,proofKind:'recu_papier'}),admin,deps);
+  const mineOnly=(await listCreditRefundHandovers(pool,as(owner),deps)).handovers;
+  assert.equal(mineOnly.length,1);assert.equal(mineOnly[0].noteOperationId,mine.operationId);assert.equal(mineOnly[0].amount,300000);assert.equal(mineOnly[0].proofKind,'signature');assert.equal(mineOnly[0].handedAt,'2026-01-01T15:00:00.000Z');
+  assert.deepEqual((await listCreditRefundHandovers(pool,as(other),deps)).handovers.map(h=>h.noteOperationId),[theirs.operationId]);
+  assert.equal((await listCreditRefundHandovers(pool,admin,deps)).handovers.length,2);
+  await rejects(listCreditRefundHandovers(pool,{kind:'commercial',secret,token:'faux'},deps),JournalAuthenticationError);
  }finally{await db.close();}
 });
