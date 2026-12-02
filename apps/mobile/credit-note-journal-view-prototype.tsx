@@ -3,10 +3,12 @@
 import React from 'react';
 import {StyleSheet,Text,TouchableOpacity,View} from 'react-native';
 import type {describeCreditJournalPrototype} from './credit-note-journal-view-model-prototype';
+import {CreditRefundHandoverCardPrototype} from './credit-refund-handover-view-prototype';
+import type {RefundHandoverClient} from './credit-refund-handover-client';
 type Model=ReturnType<typeof describeCreditJournalPrototype>;
 const money=(value:number)=>{const n=BigInt(value),v=n<0n?-n:n;return `${n<0n?'-':''}${v/1000n},${String(v%1000n).padStart(3,'0')} DT`;};
 const mark=(m:{day:string;origin:'local'|'remote';pending:boolean}|null)=>m?`Annulée par avoir du ${m.day} · ${m.origin==='remote'?'enregistré ailleurs':m.pending?'en attente':'synchronisé'}`:'';
-export function CreditJournalViewPrototype({model,onCredit,onPayment,onExport,busy}:{model:Model;onCredit:(clientId:string)=>void;onPayment:(clientId:string,invoiceId:string)=>void;onExport:(format:'pdf'|'csv')=>void;busy:boolean}){
+export function CreditJournalViewPrototype({model,onCredit,onPayment,onExport,busy,handoverClient}:{model:Model;onCredit:(clientId:string)=>void;onPayment:(clientId:string,invoiceId:string)=>void;onExport:(format:'pdf'|'csv')=>void;busy:boolean;handoverClient?:RefundHandoverClient}){
  const t=model.totals;
  return <View style={styles.container}>
   <Text style={styles.title}>Journal du {model.day}</Text>
@@ -32,6 +34,7 @@ export function CreditJournalViewPrototype({model,onCredit,onPayment,onExport,bu
   {model.saleRefunds.length>0&&<View style={styles.card}><Text style={styles.heading}>Remboursements de modifications</Text><Text style={styles.notice}>Ces remboursements du jour sont déduits du paiement initial. Le versement physique reste à vérifier.</Text>{model.saleRefunds.map(r=><Text key={r.revisionId}>{r.clientName} · vente {r.saleId} · {r.recordedAt} · {money(r.refund)}</Text>)}<Text>Total : {money(model.saleRefundTotal)}</Text></View>}
   {model.remoteSaleRefunds.length>0&&<View style={styles.card}><Text style={styles.heading}>Remboursements sur ventes d’autres appareils</Text><Text style={styles.notice}>Ces sorties ont été enregistrées sur ce téléphone et sont déduites de son encaissé. Le versement physique reste à vérifier.</Text>{model.remoteSaleRefunds.map(r=><Text key={r.operationId}>{r.clientName} · vente {r.invoiceId} · {r.recordedAt} · {money(r.refund)}</Text>)}<Text>Total : {money(model.remoteSaleRefundTotal)}</Text></View>}
   {model.events.length>0&&<View style={styles.card}><Text style={styles.heading}>Avoirs créés ce jour</Text>{model.events.map(e=><View key={e.operationId}><Text>{e.clientName} · {e.kind==='sale'?'vente':'préétablie'} · {money(e.invoiceTotal)}{!e.owned?' · facture hors facturé de ce commercial ou propriété à confirmer':''}</Text><Text>Remboursé {money(e.refund)} · Crédit {money(e.retainedCredit)} · {e.pending?'en attente':'synchronisé'}</Text>{e.kind==='preinvoice'&&<Text style={styles.warning}>Correction séparée nécessaire dans le système principal.</Text>}</View>)}</View>}
+  {handoverClient&&<CreditRefundHandoverCardPrototype events={model.events} client={handoverClient} disabled={busy}/>}
   <View style={styles.actions}><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>onExport('csv')}><Text style={styles.link}>Partager CSV</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>onExport('pdf')}><Text style={styles.link}>Partager PDF</Text></TouchableOpacity></View>
  </View>;
 }
