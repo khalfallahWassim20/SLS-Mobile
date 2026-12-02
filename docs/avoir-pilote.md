@@ -37,7 +37,24 @@ Le serveur refuse de démarrer si l'identifiant est invalide, si la confirmation
 11. Solde, historique, journal et exports PDF/CSV concordent.
 12. Un nouvel essai de la même opération ne crée pas un deuxième avoir.
 13. Clôture de la tournée : comparer la caisse et le journal.
-14. Lancer `npm run audit:avoirs -- <idCommercial> <AAAA-MM-JJ>` (jour de l'avoir) : le résultat attendu est « Anomalies : 0 » pour les ventes, les préétablies et le journal.
+14. Lancer `npm run audit:avoirs -- <idCommercial> <AAAA-MM-JJ>` (jour de l'avoir) : le résultat attendu est « Anomalies : 0 » pour les ventes, les préétablies, les remises et le journal. Si un remboursement a été remis au client, il apparaît dans « à confirmer » tant que sa remise n'est pas enregistrée.
+
+## Remise effective du remboursement
+
+Un avoir qui choisit « remboursement » ne prouve pas que l'argent a été remis. Chaque remboursement doit donc être confirmé une seule fois, après la remise, par un enregistrement définitif : montant, date de remise, justificatif, bénéficiaire et auteur. Une fois enregistré, il ne peut plus être modifié ni supprimé.
+
+Règles contrôlées par le serveur :
+- le montant remis est exactement le remboursement de l'avoir (pas de remise partielle) ;
+- la date n'est pas dans le futur et ne précède pas l'avoir ;
+- le justificatif est obligatoire : type (`signature`, `recu_papier`, `virement`, `autre`) et référence (jusqu'à 200 caractères). La liste des types est à valider avec le comptable ;
+- seuls le commercial concerné (celui de l'avoir, ou celui à qui l'administrateur a attribué la caisse) ou l'administrateur peuvent confirmer ;
+- renvoyer la même demande (même `requestId`) est sans effet ; une demande différente pour le même avoir est refusée.
+
+Appels (JSON : `requestId`, `noteOperationId`, `amount`, `handedAt`, `proofKind`, `proofReference`) :
+- commercial : `POST /api/mobile/identified/credit-notes/refund-handovers` ;
+- administrateur : `POST /api/identified-tour-actions/credit-notes/refund-handover`.
+
+Les deux exigent l'en-tête `X-SLS-Reference-Version: 5`. **Il n'existe pas encore d'écran** pour saisir cette confirmation dans l'application ou l'administration : tant qu'il n'est pas écrit, elle se fait par appel direct, et `npm run audit:avoirs` liste les remboursements « à confirmer » (remise non enregistrée). Cet enregistrement ne modifie ni les soldes, ni le journal, ni la clôture.
 
 ## Audit des avoirs
 
@@ -46,5 +63,7 @@ Le serveur refuse de démarrer si l'identifiant est invalide, si la confirmation
 Pour une préétablie, il contrôle aussi que seul le paiement de la facture est remboursé ou conservé en crédit (jamais un règlement d'ancienne dette), que l'avoir n'est pas daté avant la facture ou un paiement, et que le mouvement d'annulation vaut −montant si la facture était déclarée, 0 sinon.
 
 Avec `-- <idCommercial> <AAAA-MM-JJ>`, il vérifie aussi que les totaux du journal de ce jour découlent de leurs lignes : encaissé = préétablie + ancienne dette + ventes, facturé après avoirs = facturé − avoirs, encaissé après remboursements = encaissé − remboursements d'avoirs − remboursements de ventes. Des totaux « après avoirs » négatifs sont normaux quand l'avoir annule la facture d'un autre jour.
+
+Il rapproche aussi chaque remise enregistrée de son avoir (montant, bénéficiaire, date, doublon) ; un remboursement sans remise n'est pas une anomalie, il est listé « à confirmer ».
 
 Il ne vérifie pas la clôture de tournée elle-même, ni la caisse physique, ni la correction de la facture dans le système externe : une préétablie doit être corrigée séparément là-bas.
