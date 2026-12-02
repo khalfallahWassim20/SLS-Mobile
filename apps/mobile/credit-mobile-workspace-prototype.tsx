@@ -15,6 +15,7 @@ import type {TourPreInvoice,TourJournalReceipt} from './storage';
 import {CreditHistoryViewPrototype} from './credit-history-view-prototype';
 import {CreditClientsViewPrototype} from './credit-clients-view-prototype';
 import {CreditJournalViewPrototype} from './credit-note-journal-view-prototype';
+import {createRefundHandoverClient} from './credit-refund-handover-client';
 import {CreditNoteWorkflowView} from './credit-note-workflow-view';
 import {shareCreditJournalPrototype} from './credit-note-share-prototype';
 import {getAbandonedCreditNotesPrototype,getLocalCreditPrototypes,getPendingRemoteEditPrototype,getCreditClientsPrototype,getCreditMobileWorkspacePrototype,getCreditSourceChoicesPrototype,previewCreditReviewPrototype,confirmCreditReviewPrototype,createExperimentalCreditMobileTransport} from './storage';
@@ -39,6 +40,14 @@ export function CreditMobileWorkspacePrototype({identity,day,commercialName,sess
   if(!session)return null;
   const expected={token:session.token,id:session.id,serverOrigin:session.serverOrigin,expiresAt:session.expiresAt},bound={...identity};
   return createExperimentalCreditMobileTransport(session,identity,onUnauthorized,()=>{
+   const current=liveSession.current,id=liveIdentity.current;
+   return !!current&&current.token===expected.token&&current.id===expected.id&&current.serverOrigin===expected.serverOrigin&&current.expiresAt===expected.expiresAt&&id.commercialId===bound.commercialId&&id.serverOrigin===bound.serverOrigin;
+  });
+ },[session?.token,session?.serverOrigin,session?.id,session?.expiresAt,identity.commercialId,identity.serverOrigin,onUnauthorized]);
+ const handoverClient=useMemo(()=>{
+  if(!session)return null;
+  const expected={token:session.token,id:session.id,serverOrigin:session.serverOrigin,expiresAt:session.expiresAt},bound={...identity};
+  return createRefundHandoverClient(session,fetch,onUnauthorized,()=>{
    const current=liveSession.current,id=liveIdentity.current;
    return !!current&&current.token===expected.token&&current.id===expected.id&&current.serverOrigin===expected.serverOrigin&&current.expiresAt===expected.expiresAt&&id.commercialId===bound.commercialId&&id.serverOrigin===bound.serverOrigin;
   });
@@ -128,7 +137,7 @@ export function CreditMobileWorkspacePrototype({identity,day,commercialName,sess
   {pendingClients&&!currentSnapshot&&<><Text style={styles.notice}>Clients disponibles avec leurs contrôles individuels. Un solde en conflit reste bloqué ; l’historique permet de comparer les versions.</Text>{clientList(pendingClients)}</>}
   {!pendingRemote&&(!pendingClients||!!currentSnapshot)&&<>
   <View style={styles.actions}><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setTab('journal')}><Text style={styles.link}>Journal</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setTab('clients')}><Text style={styles.link}>Clients et soldes</Text></TouchableOpacity></View>
-  {!currentSnapshot?<Text>{busy?'Chargement…':'Données v5 indisponibles.'}</Text>:tab==='journal'?<CreditJournalViewPrototype model={currentSnapshot.view} busy={busy} onCredit={selectCredit} onExport={exportJournal} onPayment={(clientId,invoiceId)=>{
+  {!currentSnapshot?<Text>{busy?'Chargement…':'Données v5 indisponibles.'}</Text>:tab==='journal'?<CreditJournalViewPrototype model={currentSnapshot.view} busy={busy} handoverClient={handoverClient??undefined} onCredit={selectCredit} onExport={exportJournal} onPayment={(clientId,invoiceId)=>{
    const client=currentSnapshot.clients.clients.find(c=>c.id===clientId),invoice=currentSnapshot.journal.rows.find(r=>r.clientId===clientId)?.preInvoice;
    if(!client||client.balance===null||client.conflict||!invoice||invoice.id!==invoiceId){setError('Client ou facture indisponible : actualisez le journal.');return;}
    setForm({kind:'receipt',client,context:writeContext(client),articles:[],scope:context,invoice,receipts:currentSnapshot.journal.receipts.filter(r=>r.preInvoiceId===invoice.id)});
