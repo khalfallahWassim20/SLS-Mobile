@@ -6,19 +6,26 @@ dotenv.config({path:'apps/api/.env'});
 import pg from 'pg';
 import {auditCreditJournal,type CreditJournalView} from '@sls/domain';
 import {readPrototypeCreditJournal} from './credit-note-journal-prototype.js';
-import {auditStoredCreditNotes,auditStoredPreInvoiceCreditNotes} from './credit-note-audit-read.js';
+import {readPrototypeCreditHistoryInTransaction} from './credit-note-history-prototype.js';
+import {auditStoredCreditNotes,auditStoredPreInvoiceCreditNotes,auditStoredRefundHandovers} from './credit-note-audit-read.js';
 if(!process.env.DATABASE_URL){console.error('DATABASE_URL manquante dans apps/api/.env.');process.exit(1);}
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL}),db=await pool.connect();
 let code=0;
 try{
  await db.query('BEGIN TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ');
  const sales=await auditStoredCreditNotes(db),pre=await auditStoredPreInvoiceCreditNotes(db);
+ const history=await readPrototypeCreditHistoryInTransaction(db),handovers=await auditStoredRefundHandovers(db,history);
  await db.query('COMMIT');
  for(const [label,result] of [['vente',sales],['préétablie',pre]] as const){
   console.log(`Avoirs de ${label} vérifiés : ${result.checked}. Anomalies : ${result.issues.length}.`);
   for(const i of result.issues)console.log(`- [${i.code}] opération ${i.operationId??'?'} facture ${i.invoiceId??'?'} : ${i.detail}`);
   if(result.issues.length>0)code=2;
  }
+ console.log(`Remises de remboursement vérifiées : ${handovers.checked}. Anomalies : ${handovers.issues.length}.`);
+ for(const i of handovers.issues)console.log(`- [${i.code}] opération ${i.operationId??'?'} : ${i.detail}`);
+ if(handovers.issues.length>0)code=2;
+ console.log(`Remboursements d’avoir à confirmer (remise non enregistrée) : ${handovers.pending.length}, total ${handovers.pendingTotal}.`);
+ for(const n of handovers.pending)console.log(`- avoir ${n.operationId} : ${n.refund} à remettre au client ${n.clientId}`);
  const [commercialId,day]=process.argv.slice(2);
  if(commercialId||day){
   if(!commercialId||!day||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)){console.error('Usage : npm run audit:avoirs -- <idCommercial> <AAAA-MM-JJ>');code=1;}
