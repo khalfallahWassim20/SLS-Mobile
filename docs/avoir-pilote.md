@@ -54,7 +54,17 @@ Appels (JSON : `requestId`, `noteOperationId`, `amount`, `handedAt`, `proofKind`
 - commercial : `POST /api/mobile/identified/credit-notes/refund-handovers` ;
 - administrateur : `POST /api/identified-tour-actions/credit-notes/refund-handover`.
 
-Les deux exigent l'en-tête `X-SLS-Reference-Version: 5`. **Il n'existe pas encore d'écran** pour saisir cette confirmation dans l'application ou l'administration : tant qu'il n'est pas écrit, elle se fait par appel direct, et `npm run audit:avoirs` liste les remboursements « à confirmer » (remise non enregistrée). Cet enregistrement ne modifie ni les soldes, ni le journal, ni la clôture.
+Les deux exigent l'en-tête `X-SLS-Reference-Version: 5`. `GET` sur les mêmes chemins (`refund-handovers`) liste les remises déjà confirmées que l'appelant peut voir.
+
+**Sur le téléphone** : onglet « Journal » de l'espace avoirs, carte « Remises de remboursement » sous « Avoirs créés ce jour ». Pour chaque avoir avec remboursement, une fois synchronisé :
+1. « Confirmer la remise » ;
+2. choisir le justificatif (signature du client, reçu papier, virement, autre) ;
+3. saisir sa référence (n° du reçu, nom du signataire…) ;
+4. « Confirmer la remise », puis valider l'alerte. La confirmation est définitive.
+
+Le montant est celui de l'avoir, il n'est pas saisi ; la date est celle de la confirmation, à faire **au moment où le client reçoit réellement l'argent**. Un avoir pas encore synchronisé demande d'abord « Synchroniser ». Il n'y a pas d'écran côté administration : l'administrateur utilise l'appel direct ci-dessus.
+
+`npm run audit:avoirs` liste les remboursements « à confirmer » (remise non enregistrée). Cet enregistrement ne modifie ni les soldes, ni le journal, ni la clôture.
 
 ## Audit des avoirs
 
