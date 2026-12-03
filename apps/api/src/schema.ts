@@ -243,5 +243,17 @@ export const schemaSql = `CREATE SEQUENCE IF NOT EXISTS article_code_seq;
     DROP TRIGGER IF EXISTS sls_credit_refund_handover_immutable_trigger ON credit_refund_handover;
     CREATE TRIGGER sls_credit_refund_handover_immutable_trigger BEFORE UPDATE OR DELETE ON credit_refund_handover
       FOR EACH ROW EXECUTE FUNCTION sls_credit_refund_handover_immutable();
+    -- Numéro officiel d'avoir : série continue, sans trou, attribuée par le serveur dans l'ordre de réception.
+    -- Un numéro attribué ne change jamais et n'est jamais supprimé. Format et règles à valider avec le comptable.
+    CREATE TABLE IF NOT EXISTS credit_note_number (
+      note_operation_id uuid PRIMARY KEY REFERENCES credit_note_prototype_operation_ids(operation_id),
+      kind text NOT NULL CHECK(kind IN ('sale','preinvoice')),
+      number bigint NOT NULL UNIQUE CHECK(number>0), assigned_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE OR REPLACE FUNCTION sls_credit_note_number_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Un numéro d''avoir attribué ne peut ni être modifié ni supprimé.'; END $$;
+    DROP TRIGGER IF EXISTS sls_credit_note_number_immutable_trigger ON credit_note_number;
+    CREATE TRIGGER sls_credit_note_number_immutable_trigger BEFORE UPDATE OR DELETE ON credit_note_number
+      FOR EACH ROW EXECUTE FUNCTION sls_credit_note_number_immutable();
     -- Préparation uniquement : ne rend pas le protocole accessible.
     ${dayInvoiceServerSchema}`;
