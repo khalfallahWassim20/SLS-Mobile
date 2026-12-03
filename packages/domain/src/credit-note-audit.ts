@@ -118,3 +118,20 @@ export function auditRefundHandovers(notes:RefundNoteRecord[],handovers:RefundHa
  const pending=notes.filter(n=>n.refund>0&&!seen.has(n.operationId));
  return {checked:handovers.length,pending,pendingTotal:Number(pending.reduce((a,n)=>a+BigInt(n.refund),0n)),issues};
 }
+
+/** Série des numéros d'avoir : continue (1…N), sans doublon ni trou, chaque numéro lié à un avoir.
+ * Un avoir sans numéro n'est pas une anomalie : il est numéroté à la première demande de document. */
+export type NoteNumberRecord={noteOperationId:string;number:string|number|bigint};
+export function auditCreditNoteNumbers(noteIds:string[],numbers:NoteNumberRecord[]):{numbered:number;unnumbered:string[];issues:CreditNoteAuditIssue[]}{
+ const issues:CreditNoteAuditIssue[]=[],known=new Set(noteIds),notes=new Set<string>(),values=new Set<string>();
+ const bad=(operationId:string|null,code:string,detail:string)=>issues.push({operationId,invoiceId:null,code,detail});
+ for(const n of numbers){
+  const v=big(n.number);
+  if(v===null||v<=0n){bad(n.noteOperationId,'NUMBER_INVALID','Numéro d’avoir invalide.');continue;}
+  if(notes.has(n.noteOperationId))bad(n.noteOperationId,'NUMBER_DUPLICATED','Plusieurs numéros pour le même avoir.');notes.add(n.noteOperationId);
+  if(values.has(v.toString()))bad(n.noteOperationId,'NUMBER_DUPLICATED','Numéro attribué à plusieurs avoirs.');values.add(v.toString());
+  if(!known.has(n.noteOperationId))bad(n.noteOperationId,'NUMBER_WITHOUT_NOTE','Numéro attribué à un avoir inconnu.');
+ }
+ for(let i=1n;i<=BigInt(values.size);i++)if(!values.has(i.toString())){bad(null,'NUMBER_GAP',`Numéro ${i} manquant dans la série (la série doit être continue).`);break;}
+ return {numbered:numbers.length,unnumbered:noteIds.filter(id=>!notes.has(id)),issues};
+}
