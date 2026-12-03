@@ -8,6 +8,7 @@ import {IdentifiedOverlap} from './identified-overlap.js';
 import {IdentifiedSyncDisabled} from './tour-sync-mode.js';
 import {assignAdminCreditRefund} from './credit-refund-assignment-prototype.js';
 import {recordCreditRefundHandover,listCreditRefundHandovers} from './credit-refund-handover.js';
+import {readCreditNoteDocument} from './credit-note-document.js';
 import {storePrototypeCreditNote} from './credit-note-registry-prototype.js';
 import {storePrototypePreInvoiceCredit} from './pre-invoice-credit-registry-prototype.js';
 import {adminCreditCommandSchema,adminCreditReviewSchema,previewAdminCredit,assertAdminCreditReview} from './credit-note-admin-review-prototype.js';
@@ -32,6 +33,7 @@ function routes(pool:Pool,principal:(req:import('express').Request)=>Principal) 
  });
  r.post('/refund-handovers',async(req,res,next)=>{try{const result=await recordCreditRefundHandover(pool,req.body,principal(req));res.status(result.status==='received'?201:200).json(result);}catch(e){fail(e,res,next);}});
  r.get('/refund-handovers',async(req,res,next)=>{try{res.json(await listCreditRefundHandovers(pool,principal(req)));}catch(e){fail(e,res,next);}});
+ r.get('/documents/:operationId',async(req,res,next)=>{try{res.json(await readCreditNoteDocument(pool,principal(req),z.string().uuid().parse(req.params.operationId)));}catch(e){fail(e,res,next);}});
  return r;
 }
 export function prototypeCommercialCreditRoutes(pool:Pool,secret:string) {
@@ -43,6 +45,7 @@ export function prototypeAdminCreditRoutes(pool:Pool,authenticateAdmin:RequestHa
  r.post('/refund-assignment',async(req,res,next)=>{try{const result=await assignAdminCreditRefund(pool,req.body,adminName);res.status(result.status==='received'?201:200).json(result);}catch(e){fail(e,res,next);}});
  r.post('/refund-handover',async(req,res,next)=>{try{const result=await recordCreditRefundHandover(pool,req.body,{kind:'admin',actorId:adminName});res.status(result.status==='received'?201:200).json(result);}catch(e){fail(e,res,next);}});
  r.get('/refund-handovers',async(_req,res,next)=>{try{res.json(await listCreditRefundHandovers(pool,{kind:'admin',actorId:adminName}));}catch(e){fail(e,res,next);}});
+ r.get('/documents/:operationId',async(req,res,next)=>{try{res.json(await readCreditNoteDocument(pool,{kind:'admin',actorId:adminName},z.string().uuid().parse(req.params.operationId)));}catch(e){fail(e,res,next);}});
  r.get('/sources/:clientId',async(req,res,next)=>{try{const data=await readPrototypeCreditSources(pool,req.params.clientId);if(!data){res.status(404).json({error:'Client introuvable.'});return;}res.json(data);}catch(e){fail(e,res,next);}});
  r.post('/preview',async(req,res,next)=>{try{res.json(await previewAdminCredit(pool,req.body));}catch(e){fail(e,res,next);}});
  const reviewed=z.object({command:adminCreditCommandSchema,review:adminCreditReviewSchema}).strict();
