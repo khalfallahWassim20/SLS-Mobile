@@ -7,14 +7,14 @@ import pg from 'pg';
 import {auditCreditJournal,type CreditJournalView} from '@sls/domain';
 import {readPrototypeCreditJournal} from './credit-note-journal-prototype.js';
 import {readPrototypeCreditHistoryInTransaction} from './credit-note-history-prototype.js';
-import {auditStoredCreditNotes,auditStoredPreInvoiceCreditNotes,auditStoredRefundHandovers} from './credit-note-audit-read.js';
+import {auditStoredCreditNotes,auditStoredPreInvoiceCreditNotes,auditStoredRefundHandovers,auditStoredCreditNoteNumbers} from './credit-note-audit-read.js';
 if(!process.env.DATABASE_URL){console.error('DATABASE_URL manquante dans apps/api/.env.');process.exit(1);}
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL}),db=await pool.connect();
 let code=0;
 try{
  await db.query('BEGIN TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ');
  const sales=await auditStoredCreditNotes(db),pre=await auditStoredPreInvoiceCreditNotes(db);
- const history=await readPrototypeCreditHistoryInTransaction(db),handovers=await auditStoredRefundHandovers(db,history);
+ const history=await readPrototypeCreditHistoryInTransaction(db),handovers=await auditStoredRefundHandovers(db,history),numbers=await auditStoredCreditNoteNumbers(db,history.map(h=>h.operationId));
  await db.query('COMMIT');
  for(const [label,result] of [['vente',sales],['préétablie',pre]] as const){
   console.log(`Avoirs de ${label} vérifiés : ${result.checked}. Anomalies : ${result.issues.length}.`);
@@ -26,6 +26,10 @@ try{
  if(handovers.issues.length>0)code=2;
  console.log(`Remboursements d’avoir à confirmer (remise non enregistrée) : ${handovers.pending.length}, total ${handovers.pendingTotal}.`);
  for(const n of handovers.pending)console.log(`- avoir ${n.operationId} : ${n.refund} à remettre au client ${n.clientId}`);
+ console.log(`Numéros d’avoir attribués : ${numbers.numbered}. Anomalies : ${numbers.issues.length}.`);
+ for(const i of numbers.issues)console.log(`- [${i.code}] ${i.operationId?`opération ${i.operationId} : `:''}${i.detail}`);
+ if(numbers.issues.length>0)code=2;
+ if(numbers.unnumbered.length>0)console.log(`Avoirs sans numéro (numérotés à la première demande de document) : ${numbers.unnumbered.length}.`);
  const [commercialId,day]=process.argv.slice(2);
  if(commercialId||day){
   if(!commercialId||!day||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)){console.error('Usage : npm run audit:avoirs -- <idCommercial> <AAAA-MM-JJ>');code=1;}
