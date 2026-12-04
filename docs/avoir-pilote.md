@@ -20,7 +20,7 @@ Le serveur refuse de démarrer si l'identifiant est invalide, si la confirmation
 **A. Avant**
 1. Sauvegarde `pg_dump -Fc` vers un nouveau fichier hors du dépôt (`docs/sauvegardes.md`).
 2. Contrôle : code de retour 0, taille non nulle, `pg_restore --list`, empreinte SHA-256 notée, copie sur un autre support.
-3. Serveur redémarré avec les deux variables ci-dessus.
+3. Serveur redémarré avec les deux variables ci-dessus, et l'identité du vendeur configurée pour les documents (voir « Numéro officiel et document PDF »).
 
 **B. Téléphone du pilote**
 4. Même application, même identifiant ; ne rien désinstaller (Expo Go et APK ont des bases locales distinctes).
@@ -66,6 +66,35 @@ Le montant est celui de l'avoir, il n'est pas saisi ; la date est celle de la co
 
 `npm run audit:avoirs` liste les remboursements « à confirmer » (remise non enregistrée). Cet enregistrement ne modifie ni les soldes, ni le journal, ni la clôture.
 
+## Numéro officiel et document PDF de l'avoir
+
+**Ce n'est pas encore un document fiscal validé.** Le comptable n'a validé ni la numérotation, ni la liste des mentions, ni le traitement de la TVA et du timbre, ni le circuit de facturation électronique. Le PDF est donc toujours généré comme **PROJET**, avec un bandeau rouge « non validé — ne pas remettre au client », tant que le serveur n'atteste pas la validation.
+
+Configuration du serveur (`apps/api/.env`) :
+
+```
+SLS_SELLER_NAME=<raison sociale du vendeur>
+SLS_SELLER_TAX_ID=<matricule fiscal du vendeur>
+SLS_SELLER_ADDRESS=<adresse>        (facultatif)
+SLS_SELLER_PHONE=<téléphone>        (facultatif)
+SLS_CREDIT_DOCUMENT_VALIDATED=OUI_VALIDE_PAR_LE_COMPTABLE   (seulement après validation écrite du comptable)
+```
+
+Sans `SLS_SELLER_NAME` et `SLS_SELLER_TAX_ID`, le serveur refuse de produire un document : l'identité du vendeur n'est jamais devinée.
+
+**Numéro** : `AV-000001`, `AV-000002`… Une seule série continue, distincte de celle des factures, sans trou, attribuée par le serveur dans l'ordre de réception des avoirs (ventes et préétablies confondues). Un numéro n'est attribué qu'à la première demande du document de l'avoir, mais toujours dans l'ordre de réception : demander d'abord le dernier avoir numérote tous les précédents avant lui. Un numéro attribué ne change jamais et ne peut pas être supprimé. Le format, l'absence de remise à zéro par année et le fait que la série soit unique pour ventes et préétablies sont à valider avec le comptable.
+
+**Sur le téléphone** : journal de l'espace avoirs, carte « Documents d'avoir ». Il faut avoir synchronisé l'avoir ; « Document PDF » récupère le document, avertit s'il s'agit d'un projet, puis ouvre le partage du PDF. Hors ligne, il n'y a pas de numéro : l'avoir reste identifié par son identifiant interne.
+
+Contenu : mention « Avoir » et numéro, date de l'avoir, vendeur et client (matricule fiscal si renseigné), facture d'origine (type, date, référence interne), motif, articles annulés avec HT, TVA par taux et total TTC, traitement du montant (remboursement ou crédit conservé).
+
+Limites connues :
+- une **préétablie** n'a que son montant total dans l'application : pas de détail d'articles ni de TVA, signalé sur le PDF ; le détail est dans le système principal ;
+- le **motif** est un texte fixe (« Annulation intégrale de la facture ») : l'application ne mémorise pas de motif saisi ;
+- la « référence » de la facture d'origine est son identifiant interne, pas un numéro de facture lisible ;
+- le **timbre fiscal** n'est pas géré, et rien n'est transmis au système de facturation électronique : un PDF de l'application n'est pas automatiquement un document fiscal valide ;
+- seul le commercial propriétaire de la facture, ou l'administrateur, peut obtenir le document ; il n'y a pas d'écran côté administration (appel `GET /api/identified-tour-actions/credit-notes/documents/<id>`).
+
 ## Audit des avoirs
 
 `npm run audit:avoirs` relit, en lecture seule, chaque avoir enregistré (ventes et factures préétablies), le recalcule avec les règles du domaine et le rapproche de ses mouvements de solde. Code de sortie 0 : aucune anomalie ; 2 : anomalies listées ; 1 : audit impossible.
@@ -74,6 +103,6 @@ Pour une préétablie, il contrôle aussi que seul le paiement de la facture est
 
 Avec `-- <idCommercial> <AAAA-MM-JJ>`, il vérifie aussi que les totaux du journal de ce jour découlent de leurs lignes : encaissé = préétablie + ancienne dette + ventes, facturé après avoirs = facturé − avoirs, encaissé après remboursements = encaissé − remboursements d'avoirs − remboursements de ventes. Des totaux « après avoirs » négatifs sont normaux quand l'avoir annule la facture d'un autre jour.
 
-Il rapproche aussi chaque remise enregistrée de son avoir (montant, bénéficiaire, date, doublon) ; un remboursement sans remise n'est pas une anomalie, il est listé « à confirmer ».
+Il rapproche aussi chaque remise enregistrée de son avoir (montant, bénéficiaire, date, doublon) ; un remboursement sans remise n'est pas une anomalie, il est listé « à confirmer ». Il vérifie enfin que les numéros d'avoir forment une série continue (1…N), sans doublon ni trou ; un avoir encore sans numéro est simplement listé.
 
 Il ne vérifie pas la clôture de tournée elle-même, ni la caisse physique, ni la correction de la facture dans le système externe : une préétablie doit être corrigée séparément là-bas.
