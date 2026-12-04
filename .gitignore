@@ -1,0 +1,24 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.expo/
+dist/
+coverage/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+# Sauvegardes PostgreSQL : peuvent contenir données clients et identifiants
+*.dump
+*.backup
+# Ne jamais committer de clés privées ou certificats locaux
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.apk
+*.aab
+credentials.json
