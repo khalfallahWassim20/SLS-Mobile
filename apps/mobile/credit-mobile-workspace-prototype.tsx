@@ -16,6 +16,8 @@ import {CreditHistoryViewPrototype} from './credit-history-view-prototype';
 import {CreditClientsViewPrototype} from './credit-clients-view-prototype';
 import {CreditJournalViewPrototype} from './credit-note-journal-view-prototype';
 import {createRefundHandoverClient} from './credit-refund-handover-client';
+import {createCreditNoteDocumentClient} from './credit-note-document-client';
+import {shareCreditNoteDocument,type CreditNoteDocument} from './credit-note-document';
 import {CreditNoteWorkflowView} from './credit-note-workflow-view';
 import {shareCreditJournalPrototype} from './credit-note-share-prototype';
 import {getAbandonedCreditNotesPrototype,getLocalCreditPrototypes,getPendingRemoteEditPrototype,getCreditClientsPrototype,getCreditMobileWorkspacePrototype,getCreditSourceChoicesPrototype,previewCreditReviewPrototype,confirmCreditReviewPrototype,createExperimentalCreditMobileTransport} from './storage';
@@ -52,6 +54,15 @@ export function CreditMobileWorkspacePrototype({identity,day,commercialName,sess
    return !!current&&current.token===expected.token&&current.id===expected.id&&current.serverOrigin===expected.serverOrigin&&current.expiresAt===expected.expiresAt&&id.commercialId===bound.commercialId&&id.serverOrigin===bound.serverOrigin;
   });
  },[session?.token,session?.serverOrigin,session?.id,session?.expiresAt,identity.commercialId,identity.serverOrigin,onUnauthorized]);
+ const documentClient=useMemo(()=>{
+  if(!session)return null;
+  const expected={token:session.token,id:session.id,serverOrigin:session.serverOrigin,expiresAt:session.expiresAt},bound={...identity};
+  return createCreditNoteDocumentClient(session,fetch,onUnauthorized,()=>{
+   const current=liveSession.current,id=liveIdentity.current;
+   return !!current&&current.token===expected.token&&current.id===expected.id&&current.serverOrigin===expected.serverOrigin&&current.expiresAt===expected.expiresAt&&id.commercialId===bound.commercialId&&id.serverOrigin===bound.serverOrigin;
+  });
+ },[session?.token,session?.serverOrigin,session?.id,session?.expiresAt,identity.commercialId,identity.serverOrigin,onUnauthorized]);
+ const shareDocument=async(doc:CreditNoteDocument)=>{await shareCreditNoteDocument(doc,{cacheDirectory:FileSystem.cacheDirectory,available:()=>Sharing.isAvailableAsync(),now:Date.now,print:async html=>{const result=await Print.printToFileAsync({html,base64:true});return {base64:result.base64};},write:(uri,data)=>FileSystem.writeAsStringAsync(uri,data,{encoding:FileSystem.EncodingType.Base64}),share:(uri,options)=>Sharing.shareAsync(uri,options)});};
  const alive=(seq:number)=>mounted.current&&generation.current===seq&&live.current===context;
  const run=async(fn:(seq:number)=>Promise<void>)=>{if(running.current)return;running.current=true;const seq=++generation.current;setBusy(true);setError('');try{await fn(seq);}catch(e){if(alive(seq)){setSnapshot(null);setError(e instanceof Error?e.message:'Opération impossible.');try{const notes=await getLocalCreditPrototypes(identity);if(alive(seq))setPendingNotes(notes.filter(x=>x.pending));const pending=await getPendingRemoteEditPrototype(identity);if(alive(seq)){setPendingRemote(pending);setPendingClients(null);}const clients=await getCreditClientsPrototype(identity);if(alive(seq))setPendingClients(clients);}catch{/* conserver l’erreur principale */}}}finally{running.current=false;if(mounted.current)setBusy(false);}};
  const load=async(seq:number)=>{const archives=await getAbandonedCreditNotesPrototype(identity);if(!alive(seq))return;setAbandonedNotes(archives);const notes=await getLocalCreditPrototypes(identity);if(!alive(seq))return;setPendingNotes(notes.filter(x=>x.pending));const pending=await getPendingRemoteEditPrototype(identity);if(!alive(seq))return;setPendingRemote(pending);setPendingClients(null);if(pending){setSnapshot(null);const clients=await getCreditClientsPrototype(identity);if(alive(seq))setPendingClients(clients);return;}try{const value=await getCreditMobileWorkspacePrototype(identity,day,commercialName);if(alive(seq))setSnapshot(value);}catch(e){const clients=await getCreditClientsPrototype(identity);if(alive(seq)){setSnapshot(null);setPendingClients(clients);setError(`${e instanceof Error?e.message:'Journal indisponible.'} Le journal, ses exports et la clôture restent bloqués ; vérifiez les clients concernés.`);}}};
@@ -137,7 +148,7 @@ export function CreditMobileWorkspacePrototype({identity,day,commercialName,sess
   {pendingClients&&!currentSnapshot&&<><Text style={styles.notice}>Clients disponibles avec leurs contrôles individuels. Un solde en conflit reste bloqué ; l’historique permet de comparer les versions.</Text>{clientList(pendingClients)}</>}
   {!pendingRemote&&(!pendingClients||!!currentSnapshot)&&<>
   <View style={styles.actions}><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setTab('journal')}><Text style={styles.link}>Journal</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={()=>setTab('clients')}><Text style={styles.link}>Clients et soldes</Text></TouchableOpacity></View>
-  {!currentSnapshot?<Text>{busy?'Chargement…':'Données v5 indisponibles.'}</Text>:tab==='journal'?<CreditJournalViewPrototype model={currentSnapshot.view} busy={busy} handoverClient={handoverClient??undefined} onCredit={selectCredit} onExport={exportJournal} onPayment={(clientId,invoiceId)=>{
+  {!currentSnapshot?<Text>{busy?'Chargement…':'Données v5 indisponibles.'}</Text>:tab==='journal'?<CreditJournalViewPrototype model={currentSnapshot.view} busy={busy} handoverClient={handoverClient??undefined} documents={documentClient?{client:documentClient,share:shareDocument}:undefined} onCredit={selectCredit} onExport={exportJournal} onPayment={(clientId,invoiceId)=>{
    const client=currentSnapshot.clients.clients.find(c=>c.id===clientId),invoice=currentSnapshot.journal.rows.find(r=>r.clientId===clientId)?.preInvoice;
    if(!client||client.balance===null||client.conflict||!invoice||invoice.id!==invoiceId){setError('Client ou facture indisponible : actualisez le journal.');return;}
    setForm({kind:'receipt',client,context:writeContext(client),articles:[],scope:context,invoice,receipts:currentSnapshot.journal.receipts.filter(r=>r.preInvoiceId===invoice.id)});
