@@ -3,27 +3,15 @@
  * Cette confirmation est définitive et ne modifie ni soldes, ni journal, ni clôture. */
 import {validSession} from './secure-commercial-session';
 import type {CommercialSession} from './commercial-login';
-export const PROOF_KINDS=[{id:'signature',label:'Signature du client'},{id:'recu_papier',label:'Reçu papier'},{id:'virement',label:'Virement'},{id:'autre',label:'Autre justificatif'}] as const;
-export type ProofKind=typeof PROOF_KINDS[number]['id'];
-export type HandoverInput={requestId:string;noteOperationId:string;amount:number;handedAt:string;proofKind:ProofKind;proofReference:string};
-export type StoredHandover={noteOperationId:string;amount:number;handedAt:string;proofKind:ProofKind;proofReference:string;recordedAt:string};
+import {PROOF_KINDS,prepareHandoverInput,type ProofKind,type HandoverInput,type StoredHandover} from '@sls/domain';
+export {PROOF_KINDS,prepareHandoverInput};
+export type {ProofKind,HandoverInput,StoredHandover};
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const kindSet=new Set<string>(PROOF_KINDS.map(k=>k.id));
+const isKind=(x:unknown):x is ProofKind=>typeof x==='string'&&kindSet.has(x);
 type Response={ok:boolean;status:number;json:()=>Promise<unknown>};
 type Request=(url:string,options:{method:'GET'|'POST';headers:Record<string,string>;body?:string})=>Promise<Response>;
 export type RefundHandoverClient={list:()=>Promise<Map<string,StoredHandover>>;confirm:(input:HandoverInput)=>Promise<'received'|'duplicate'>};
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const kinds=new Set<string>(PROOF_KINDS.map(k=>k.id));
-const isKind=(x:unknown):x is ProofKind=>typeof x==='string'&&kinds.has(x);
-/** Prépare la demande ; le montant est toujours celui de l'avoir, jamais saisi. */
-export function prepareHandoverInput(note:{operationId:string;refund:number},form:{proofKind:ProofKind|null;proofReference:string},requestId:string,now:Date):HandoverInput{
- if(!UUID.test(note.operationId)||!UUID.test(requestId))throw Error('Identifiant invalide.');
- if(!Number.isSafeInteger(note.refund)||note.refund<=0)throw Error('Cet avoir ne comporte aucun remboursement à remettre.');
- if(!isKind(form.proofKind))throw Error('Choisissez le type de justificatif.');
- const reference=form.proofReference.trim();
- if(!reference)throw Error('Indiquez la référence du justificatif.');
- if(reference.length>200)throw Error('La référence du justificatif est trop longue (200 caractères au maximum).');
- if(!Number.isFinite(now.getTime()))throw Error('Date invalide.');
- return {requestId,noteOperationId:note.operationId,amount:note.refund,handedAt:now.toISOString(),proofKind:form.proofKind,proofReference:reference};
-}
 const message=async(response:Response)=>{try{const body=await response.json() as {error?:unknown}|null;if(typeof body?.error==='string'&&body.error.length<=300)return body.error;}catch{}return null;};
 export function createRefundHandoverClient(session:CommercialSession,request:Request,onUnauthorized:()=>void,isCurrent:()=>boolean=()=>true):RefundHandoverClient{
  const bound={commercialId:session.id,serverOrigin:session.serverOrigin},url=`${session.serverOrigin}/api/mobile/identified/credit-notes/refund-handovers`;
