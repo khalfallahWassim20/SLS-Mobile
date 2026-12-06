@@ -62,7 +62,9 @@ Les deux exigent l'en-tête `X-SLS-Reference-Version: 5`. `GET` sur les mêmes c
 3. saisir sa référence (n° du reçu, nom du signataire…) ;
 4. « Confirmer la remise », puis valider l'alerte. La confirmation est définitive.
 
-Le montant est celui de l'avoir, il n'est pas saisi ; la date est celle de la confirmation, à faire **au moment où le client reçoit réellement l'argent**. Un avoir pas encore synchronisé demande d'abord « Synchroniser ». Il n'y a pas d'écran côté administration : l'administrateur utilise l'appel direct ci-dessus.
+Le montant est celui de l'avoir, il n'est pas saisi ; la date est celle de la confirmation, à faire **au moment où le client reçoit réellement l'argent**. Un avoir pas encore synchronisé demande d'abord « Synchroniser ».
+
+**Côté administration** : onglet « avoirs v5 » (visible quand le serveur est en mode pilote), choisir le commercial et la date, « Afficher ». Sous le journal, le panneau « Remises de remboursement et documents d'avoir » liste les avoirs du jour : « Confirmer la remise » (type de justificatif, référence, confirmation définitive) et « Document PDF ». Les appels directs ci-dessus restent possibles.
 
 `npm run audit:avoirs` liste les remboursements « à confirmer » (remise non enregistrée). Cet enregistrement ne modifie ni les soldes, ni le journal, ni la clôture.
 
@@ -93,7 +95,7 @@ Limites connues :
 - le **motif** est un texte fixe (« Annulation intégrale de la facture ») : l'application ne mémorise pas de motif saisi ;
 - la « référence » de la facture d'origine est son identifiant interne, pas un numéro de facture lisible ;
 - le **timbre fiscal** n'est pas géré, et rien n'est transmis au système de facturation électronique : un PDF de l'application n'est pas automatiquement un document fiscal valide ;
-- seul le commercial propriétaire de la facture, ou l'administrateur, peut obtenir le document ; il n'y a pas d'écran côté administration (appel `GET /api/identified-tour-actions/credit-notes/documents/<id>`).
+- seul le commercial propriétaire de la facture, ou l'administrateur, peut obtenir le document. Côté administration, « Document PDF » (même panneau) ouvre une fenêtre d'impression : choisir « Enregistrer au format PDF » ; appel direct possible : `GET /api/identified-tour-actions/credit-notes/documents/<id>`.
 
 ## Audit des avoirs
 
