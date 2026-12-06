@@ -3,12 +3,15 @@
 Ce dossier contient le travail sous forme de **patch** (56 fichiers), car il n'a pas pu être poussé commit par commit.
 Le patch est compressé (xz) puis encodé en base64, découpé en 14 morceaux de 4 Ko (`part-00.b64` à `part-13.b64`).
 
+**L'export v6 du journal du jour est dans `patches/v6-export/`, à appliquer après ce patch.**
+
 ## Appliquer
 
 ```bash
-git checkout arena/32d72cbd-sls-mobile      # base : commit d2bef07
+git checkout arena/32d72cbd-sls-mobile      # base : d2bef07 ; s'applique aussi sur c579095
 git checkout -b v6-travail
 bash patches/v6-cumulative/apply.sh         # reconstruit, vérifie le SHA-256, applique
+bash patches/v6-export/apply.sh             # ensuite : export du journal du jour
 npm ci && npm run typecheck && npm test
 ```
 
@@ -38,5 +41,4 @@ Intégrité : `PATCH_SHA256` donne la somme du patch décompressé ; `SHA256SUMS
 
 - Les écrans de l'application n'ont été vérifiés que par le typecheck et les tests de bout en bout du banc ;
   **aucune validation sur téléphone réel**. Ne pas activer les interrupteurs sur des données réelles avant cette validation.
-- Le client compensé reste figé pour la journée compensée ; le journal du jour et son export restent refusés après une compensation.
-- **Non inclus** : l'export complet v6 (en cours, non testé).
+- Le client compensé reste figé pour la journée compensée ; la lecture serveur ordinaire du journal du jour reste refusée après une compensation (l'administration utilise la synthèse compensée).
