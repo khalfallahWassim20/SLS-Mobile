@@ -1,0 +1,41 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareHandoverInput,createRefundHandoverClient} from '../../../apps/mobile/credit-refund-handover-client.js';
+const note={operationId:'bbbbbbbb-bbbb-4bbb-8bbb-000000000001',refund:300000},req='dddddddd-dddd-4ddd-8ddd-000000000001',now=new Date('2026-01-01T15:00:00.000Z');
+const session={id:'11111111-1111-4111-8111-111111111111',name:'Commercial',serverOrigin:'https://sls.example.test',token:'jeton',expiresAt:new Date(Date.now()+60000).toISOString()};
+test('écran de remise : la demande reprend le montant exact de l’avoir et exige un justificatif',()=>{
+ const input=prepareHandoverInput(note,{proofKind:'signature',proofReference:'  Reçu n° 12  '},req,now);
+ assert.deepEqual(input,{requestId:req,noteOperationId:note.operationId,amount:300000,handedAt:'2026-01-01T15:00:00.000Z',proofKind:'signature',proofReference:'Reçu n° 12'});
+ assert.throws(()=>prepareHandoverInput(note,{proofKind:null,proofReference:'x'},req,now),/type de justificatif/);
+ assert.throws(()=>prepareHandoverInput(note,{proofKind:'virement',proofReference:'   '},req,now),/référence/);
+ assert.throws(()=>prepareHandoverInput(note,{proofKind:'virement',proofReference:'x'.repeat(201)},req,now),/trop longue/);
+ assert.throws(()=>prepareHandoverInput({...note,refund:0},{proofKind:'virement',proofReference:'x'},req,now),/aucun remboursement/);
+ assert.throws(()=>prepareHandoverInput({...note,operationId:'x'},{proofKind:'virement',proofReference:'x'},req,now),/Identifiant/);
+});
+test('écran de remise : envoi authentifié, réponses vérifiées, 401 et 409 traités',async()=>{
+ const input=prepareHandoverInput(note,{proofKind:'recu_papier',proofReference:'R-1'},req,now);let unauthorized=0;const seen:{url:string;method:string;headers:Record<string,string>;body?:string}[]=[];
+ const reply=(status:number,body:unknown)=>async(url:string,options:{method:'GET'|'POST';headers:Record<string,string>;body?:string})=>{seen.push({url,...options});return {ok:status>=200&&status<300,status,json:async()=>body};};
+ const url=session.serverOrigin+'/api/mobile/identified/credit-notes/refund-handovers';
+ assert.equal(await createRefundHandoverClient(session,reply(201,{status:'received',noteOperationId:note.operationId,amount:300000}),()=>{unauthorized++;}).confirm(input),'received');
+ assert.equal(seen[0].url,url);assert.equal(seen[0].method,'POST');assert.equal(seen[0].headers.Authorization,'Bearer jeton');assert.equal(seen[0].headers['X-SLS-Reference-Version'],'5');assert.deepEqual(JSON.parse(seen[0].body!),input);
+ assert.equal(await createRefundHandoverClient(session,reply(200,{status:'duplicate',noteOperationId:note.operationId,amount:300000}),()=>{}).confirm(input),'duplicate');
+ await assert.rejects(createRefundHandoverClient(session,reply(201,{status:'received',noteOperationId:note.operationId,amount:1}),()=>{}).confirm(input),/n’est pas confirmée/);
+ await assert.rejects(createRefundHandoverClient(session,reply(201,{status:'ok'}),()=>{}).confirm(input),/n’est pas confirmée/);
+ await assert.rejects(createRefundHandoverClient(session,reply(409,{error:'Le montant remis doit être égal au remboursement de l’avoir.'}),()=>{}).confirm(input),/montant remis/);
+ await assert.rejects(createRefundHandoverClient(session,reply(401,{error:'x'}),()=>{unauthorized++;}).confirm(input),/reconnectez-vous/);assert.equal(unauthorized,1);
+ await assert.rejects(createRefundHandoverClient(session,reply(500,{}),()=>{}).confirm(input),/impossible \(500\)/);
+ await assert.rejects(createRefundHandoverClient(session,async()=>{throw Error('hors ligne');},()=>{}).confirm(input),/hors ligne/);
+ await assert.rejects(createRefundHandoverClient({...session,expiresAt:new Date(Date.now()-1000).toISOString()},reply(201,{}),()=>{}).confirm(input),/Session expirée/);
+ await assert.rejects(createRefundHandoverClient(session,reply(201,{}),()=>{},()=>false).confirm(input),/Session expirée/);
+});
+test('écran de remise : la liste des remises confirmées est vérifiée',async()=>{
+ const good={noteOperationId:note.operationId,amount:300000,handedAt:'2026-01-01T15:00:00.000Z',proofKind:'signature',proofReference:'R',recordedAt:'2026-01-01T15:00:01.000Z'};
+ const reply=(status:number,body:unknown)=>async()=>({ok:status>=200&&status<300,status,json:async()=>body});
+ const map=await createRefundHandoverClient(session,reply(200,{handovers:[good]}),()=>{}).list();assert.equal(map.get(note.operationId)?.amount,300000);
+ assert.equal((await createRefundHandoverClient(session,reply(200,{handovers:[]}),()=>{}).list()).size,0);
+ await assert.rejects(createRefundHandoverClient(session,reply(200,{handovers:[good,good]}),()=>{}).list(),/invalide/);
+ await assert.rejects(createRefundHandoverClient(session,reply(200,{handovers:[{...good,proofKind:'oral'}]}),()=>{}).list(),/invalide/);
+ await assert.rejects(createRefundHandoverClient(session,reply(200,{handovers:[{...good,amount:0}]}),()=>{}).list(),/invalide/);
+ await assert.rejects(createRefundHandoverClient(session,reply(200,{}),()=>{}).list(),/invalide/);
+ await assert.rejects(createRefundHandoverClient(session,reply(401,{}),()=>{}).list(),/reconnectez-vous/);
+});
